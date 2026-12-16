@@ -3,31 +3,41 @@ name: Build TG Client
 
 on:
   push:
-    branches: [ main, master ]
+    branches:
+      - main
+      - master
+  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Build Fabric 1.21.4
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up Java 21
+      - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: '21'
+          cache: gradle
 
-      - name: Extract project ZIPs
+      - name: Extract Project ZIPs
+        shell: bash
         run: |
           mkdir -p extracted
           find . -maxdepth 2 -type f -name "*.zip" \
             -not -path "./.git/*" \
             -exec unzip -oq {} -d extracted \;
 
-      - name: Find Gradle project
+      - name: Find Gradle Project
+        shell: bash
         run: |
           PROJECT_DIR=$(find . -type f \
             \( -name settings.gradle -o -name settings.gradle.kts \) \
@@ -35,26 +45,32 @@ jobs:
             -printf '%h\n' | head -n 1)
 
           if [ -z "$PROJECT_DIR" ]; then
-            echo "ERROR: Could not find settings.gradle"
-            find . -maxdepth 4 -type f
+            echo "ERROR: Gradle project not found!"
+            find . -maxdepth 5 -type f
             exit 1
           fi
 
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Found project: $PROJECT_DIR"
 
-      - name: Build TG Client
+      - name: Setup Gradle 8.11
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.10.2'
+          gradle-version: '8.11'
 
-      - name: Run build
+      - name: Build TG Client
         run: gradle -p "$PROJECT_DIR" build --no-daemon --stacktrace
 
-      - name: Upload JAR
+      - name: List Build Output
+        if: success()
+        run: find "$PROJECT_DIR/build/libs" -maxdepth 1 -type f -name "*.jar"
+
+      - name: Upload TG Client
         uses: actions/upload-artifact@v4
         with:
           name: TGClient-Fabric-1.21.4
           path: |
-            **/build/libs/*.jar
-            !**/build/libs/*-sources.jar
+            ${{ env.PROJECT_DIR }}/build/libs/*.jar
+            !${{ env.PROJECT_DIR }}/build/libs/*-sources.jar
           if-no-files-found: error
+          retention-days: 7
